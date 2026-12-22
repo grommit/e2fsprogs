@@ -1,0 +1,104 @@
+=== clean ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 0 to 63
+Reading and comparing: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+sim: reads=4 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: none
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 0
+=== corrupt and unreadable blocks ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 0 to 63
+Reading and comparing: 10
+33
+63
+done                                                 
+Pass completed, 3 bad blocks found. (1/0/2 errors)
+sim: reads=20 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: none
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 0
+=== interrupted ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 0 to 63
+Reading and comparing: 
+
+Interrupted at block 16
+To resume, repeat the command with these last two arguments: 63 16
+sim: reads=2 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: 64-127
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 1
+=== resumed ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 16 to 63
+Reading and comparing: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+sim: reads=3 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: none
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 0
+=== wrong pattern ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 0 to 63
+Reading and comparing: 
+tst_badblocks_sim: none of the blocks 0 to 15 match the pattern file.
+It may be the wrong file, or this part of the device was never written.
+Use -f to test it anyway.
+sim: reads=1 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: 32-127
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 1
+=== wrong pattern, small range ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 4 to 8
+Reading and comparing: 
+tst_badblocks_sim: none of the blocks 4 to 8 match the pattern file.
+It may be the wrong file, or this part of the device was never written.
+Use -f to test it anyway.
+sim: reads=1 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: none
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 1
+=== wrong pattern, forced ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 0 to 7
+Reading and comparing: 0
+1
+2
+3
+4
+5
+6
+7
+done                                                 
+Pass completed, 8 bad blocks found. (0/0/8 errors)
+sim: reads=1 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: none
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 0
+=== first batch corrupt except for one block ===
+Pattern file b_split_read.pat: 3 blocks of 1024 bytes, crc32c 4c5c88c4
+From block 0 to 19
+Reading and comparing: 0
+1
+2
+3
+4
+5
+6
+7
+8
+9
+10
+11
+12
+13
+14
+done                                                 
+Pass completed, 15 bad blocks found. (0/0/15 errors)
+sim: reads=2 writes=0 flushes=1 direct-misaligned=0 out-of-range=0
+sim: never-read: none
+sim: content: unchanged; chunks-live=0 peak-bytes=0
+exit status: 0

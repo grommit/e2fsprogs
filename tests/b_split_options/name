@@ -1,0 +1,1 @@
+badblocks --write-test and --read-test: invalid usage

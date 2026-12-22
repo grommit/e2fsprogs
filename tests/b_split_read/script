@@ -1,0 +1,48 @@
+if ! test -x $BADBLOCKS_SIM_EXE; then
+	echo "$test_name: $test_description: skipped (no tst_badblocks_sim)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+PAT=$test_name.pat
+
+head -c 3072 /dev/zero | tr '\0' 'U' > $PAT
+R="$BADBLOCKS_SIM --read-test --pattern-file $PAT -v -b 1024 -c 16"
+{
+	echo "=== clean ==="
+	$R 'sim:size=64K,fill=byte:0x55'
+	echo "exit status: $?"
+	echo "=== corrupt and unreadable blocks ==="
+	$R 'sim:size=64K,fill=byte:0x55,corrupt=20,corrupt=127,rerr=66'
+	echo "exit status: $?"
+	echo "=== interrupted ==="
+	$R 'sim:size=64K,fill=byte:0x55,sigint_after_reads=2'
+	echo "exit status: $?"
+	echo "=== resumed ==="
+	$R 'sim:size=64K,fill=byte:0x55' 63 16
+	echo "exit status: $?"
+	echo "=== wrong pattern ==="
+	$R 'sim:size=64K,fill=byte:0xaa'
+	echo "exit status: $?"
+	echo "=== wrong pattern, small range ==="
+	$R 'sim:size=64K,fill=byte:0xaa' 8 4
+	echo "exit status: $?"
+	echo "=== wrong pattern, forced ==="
+	$R -f 'sim:size=8K,fill=byte:0xaa'
+	echo "exit status: $?"
+	echo "=== first batch corrupt except for one block ==="
+	$R 'sim:size=20K,fill=byte:0x55,corrupt=0-29'
+	echo "exit status: $?"
+} 2>&1 | sed -e "s|^$BADBLOCKS_SIM_EXE:|tst_badblocks_sim:|" > $OUT
+unset R
+
+if cmp -s $OUT $EXP; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+rm -f $PAT 
+unset OUT EXP PAT

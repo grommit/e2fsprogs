@@ -1,0 +1,54 @@
+=== clean ===
+Pattern file b_split_write.pat: 5 blocks of 1024 bytes, crc32c 4cec7468
+From block 0 to 63
+Writing pattern: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+sim: reads=0 writes=4 flushes=2 direct-misaligned=0 out-of-range=0
+sim: never-read: 0-127
+sim: content: modified (128 sectors changed); chunks-live=1 peak-bytes=65536
+exit status: 0
+=== write errors ===
+Pattern file b_split_write.pat: 5 blocks of 1024 bytes, crc32c 4cec7468
+From block 0 to 63
+Writing pattern: 5
+20
+done                                                 
+Pass completed, 2 bad blocks found. (0/2/0 errors)
+sim: reads=0 writes=36 flushes=2 direct-misaligned=0 out-of-range=0
+sim: never-read: 0-127
+sim: content: modified (125 sectors changed); chunks-live=1 peak-bytes=65536
+exit status: 0
+=== interrupted ===
+Pattern file b_split_write.pat: 5 blocks of 1024 bytes, crc32c 4cec7468
+From block 0 to 63
+Writing pattern: 
+
+Interrupted at block 32
+To resume, repeat the command with these last two arguments: 63 32
+sim: reads=0 writes=3 flushes=2 direct-misaligned=0 out-of-range=0
+sim: never-read: 0-127
+sim: content: modified (96 sectors changed); chunks-live=1 peak-bytes=65536
+exit status: 1
+=== resumed ===
+Pattern file b_split_write.pat: 5 blocks of 1024 bytes, crc32c 4cec7468
+From block 32 to 63
+Writing pattern: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+sim: reads=0 writes=2 flushes=2 direct-misaligned=0 out-of-range=0
+sim: never-read: 64-127
+sim: content: modified (64 sectors changed); chunks-live=1 peak-bytes=65536
+exit status: 0
+=== too many errors ===
+Pattern file b_split_write.pat: 5 blocks of 1024 bytes, crc32c 4cec7468
+From block 0 to 63
+Writing pattern: 5
+Too many bad blocks, aborting test
+Pass completed, 1 bad blocks found. (0/1/0 errors)
+sim: reads=0 writes=7 flushes=2 direct-misaligned=0 out-of-range=0
+sim: never-read: 0-127
+sim: content: modified (10 sectors changed); chunks-live=1 peak-bytes=65536
+exit status: 1
+=== mounted ===
+Pattern file b_split_write.pat: 5 blocks of 1024 bytes, crc32c 4cec7468
+sim:size=64K,mounted is mounted; it's not safe to run badblocks!
+exit status: 1

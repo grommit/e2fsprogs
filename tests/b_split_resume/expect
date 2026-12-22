@@ -1,0 +1,36 @@
+=== write at once, and in three parts ===
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+exit status: 0
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+same
+=== read at once, and in three parts ===
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+From block 0 to 255
+Reading and comparing: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+exit status: 0
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+From block 0 to 49
+Reading and comparing: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+From block 50 to 130
+Reading and comparing: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+From block 131 to 255
+Reading and comparing: done                                                 
+Pass completed, 0 bad blocks found. (0/0/0 errors)
+=== damage both sides of a seam ===
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+From block 0 to 130
+Reading and comparing: done                                                 
+Pass completed, 1 bad blocks found. (0/0/1 errors)
+Pattern file b_split_resume.pat: 7 blocks of 4096 bytes, crc32c 6276d3ae
+From block 131 to 255
+Reading and comparing: done                                                 
+Pass completed, 1 bad blocks found. (0/0/1 errors)
+130
+131

@@ -1,0 +1,51 @@
+=== --write-test ===
+tst_badblocks_sim: --pattern-file must be used together with --write-test or --read-test
+exit status: 1
+=== --read-test ===
+tst_badblocks_sim: --pattern-file must be used together with --write-test or --read-test
+exit status: 1
+=== $P ===
+tst_badblocks_sim: --pattern-file must be used together with --write-test or --read-test
+exit status: 1
+=== --write-test --read-test $P ===
+tst_badblocks_sim: only one --write-test or --read-test may be specified
+exit status: 1
+=== --write-test $P $P ===
+tst_badblocks_sim: only one --pattern-file may be specified
+exit status: 1
+=== --write-test $P -w ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --write-test $P -n ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --write-test $P -p 1 ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --write-test $P -S 1 ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --write-test $P -t random ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --read-test $P -t 0x55 ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --read-test $P -w ===
+tst_badblocks_sim: --write-test and --read-test can not be combined with -n, -p, -S, -t or -w
+exit status: 1
+=== --write-test --pattern-file $PAT.missing ===
+tst_badblocks_sim: No such file or directory while trying to open b_split_options.pat.missing
+exit status: 1
+=== --write-test --pattern-file $PAT.empty ===
+tst_badblocks_sim: pattern file b_split_options.pat.empty must be a multiple of the block size (1024 bytes), and at most 67108864 bytes
+exit status: 1
+=== --write-test --pattern-file $PAT.odd ===
+tst_badblocks_sim: pattern file b_split_options.pat.odd must be a multiple of the block size (1024 bytes), and at most 67108864 bytes
+exit status: 1
+=== --write-test $P -b 4096 ===
+tst_badblocks_sim: pattern file b_split_options.pat must be a multiple of the block size (4096 bytes), and at most 67108864 bytes
+exit status: 1
+=== --read-test $P -b 4096 ===
+tst_badblocks_sim: pattern file b_split_options.pat must be a multiple of the block size (4096 bytes), and at most 67108864 bytes
+exit status: 1

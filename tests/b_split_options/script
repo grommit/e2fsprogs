@@ -1,0 +1,49 @@
+if ! test -x $BADBLOCKS_SIM_EXE; then
+	echo "$test_name: $test_description: skipped (no tst_badblocks_sim)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+PAT=$test_name.pat
+
+seq 1 9999 | head -c 2048 > $PAT
+: > $PAT.empty
+head -c 1500 $PAT > $PAT.odd
+P="--pattern-file $PAT"
+while read ARGS; do
+	echo "=== $ARGS ==="
+	eval $BADBLOCKS_SIM $ARGS sim:size=64K
+	echo "exit status: $?"
+done > $OUT.raw 2>&1 <<'EOF'
+--write-test
+--read-test
+$P
+--write-test --read-test $P
+--write-test $P $P
+--write-test $P -w
+--write-test $P -n
+--write-test $P -p 1
+--write-test $P -S 1
+--write-test $P -t random
+--read-test $P -t 0x55
+--read-test $P -w
+--write-test --pattern-file $PAT.missing
+--write-test --pattern-file $PAT.empty
+--write-test --pattern-file $PAT.odd
+--write-test $P -b 4096
+--read-test $P -b 4096
+EOF
+sed -e "s|^$BADBLOCKS_SIM_EXE:|tst_badblocks_sim:|" $OUT.raw > $OUT
+rm -f $OUT.raw
+unset P ARGS
+
+if cmp -s $OUT $EXP; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+rm -f $PAT $PAT.empty $PAT.odd
+unset OUT EXP PAT

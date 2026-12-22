@@ -1,0 +1,48 @@
+if ! test -x $BADBLOCKS_SIM_EXE; then
+	echo "$test_name: $test_description: skipped (no tst_badblocks_sim)"
+	return 0
+fi
+
+OUT=$test_name.log
+EXP=$test_dir/expect
+PAT=$test_name.pat
+
+IMG=$test_name.img
+IMG2=$test_name.img2
+BAD=$test_name.bad
+seq 1 99999 | head -c 28672 > $PAT
+B="$BADBLOCKS_SIM --pattern-file $PAT -b 4096"
+rm -f $IMG $IMG2 $BAD
+truncate -s 1M $IMG
+truncate -s 1M $IMG2
+{
+	echo "=== write at once, and in three parts ==="
+	$B --write-test -c 16 $IMG
+	echo "exit status: $?"
+	$B --write-test -c 16 $IMG2 49 0
+	$B --write-test -c 5 $IMG2 130 48
+	$B --write-test -c 64 $IMG2 255 131
+	cmp $IMG $IMG2 && echo same
+	echo "=== read at once, and in three parts ==="
+	$B --read-test -v -c 9 $IMG
+	echo "exit status: $?"
+	$B --read-test -v -c 16 -o $BAD $IMG 49 0
+	$B --read-test -v -c 5 -o $BAD $IMG 130 50
+	$B --read-test -v -c 64 -o $BAD $IMG 255 131
+	echo "=== damage both sides of a seam ==="
+	echo X | dd of=$IMG bs=1 seek=536575 count=1 conv=notrunc 2>/dev/null
+	echo X | dd of=$IMG bs=1 seek=536576 count=1 conv=notrunc 2>/dev/null
+	$B --read-test -v -c 16 -o $BAD $IMG 130 0
+	$B --read-test -v -c 16 -o $BAD $IMG 255 131
+	cat $BAD
+} > $OUT 2>&1
+
+if cmp -s $OUT $EXP; then
+	echo "$test_name: $test_description: ok"
+	touch $test_name.ok
+else
+	echo "$test_name: $test_description: failed"
+	diff $DIFF_OPTS $EXP $OUT > $test_name.failed
+fi
+rm -f $PAT $IMG $IMG2 $BAD
+unset OUT EXP PAT
