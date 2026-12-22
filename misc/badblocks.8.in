@@ -49,6 +49,20 @@ badblocks \- search a device for bad blocks
 ] [
 .I first_block
 ]
+.PP
+.B badblocks
+.BR \-\-write\-test " | " \-\-read\-test
+.B \-\-pattern\-file
+.I file
+[
+.I options
+]
+.I device
+[
+.I last_block
+] [
+.I first_block
+]
 .SH DESCRIPTION
 .B badblocks
 is used to search for bad blocks on a device (usually a disk partition).
@@ -217,6 +231,87 @@ Internal flag only to be used by
 and
 .BR mke2fs (8).
 It bypasses the exclusive mode in-use device safety check.
+.TP
+.B \-\-write\-test
+Only do the write half of a read-write test: write the pattern in the
+.B \-\-pattern\-file
+to the device, flush the device's write cache, and exit.
+.B This erases the data on the device.
+See
+.BR "SPLIT TESTS" .
+.TP
+.B \-\-read\-test
+Only do the read half of a read-write test: read the device and compare it
+with the pattern in the
+.BR \-\-pattern\-file .
+The device is opened read-only.
+.TP
+.BI \-\-pattern\-file " file"
+The pattern to use for
+.B \-\-write\-test
+or
+.BR \-\-read\-test .
+Its size must be a multiple of the block size, and at most 64 MiB.  The file
+must already exist, and must not be on the device being tested.
+.SH SPLIT TESTS
+The
+.B \-\-write\-test
+and
+.B \-\-read\-test
+options run the two halves of a read-write test as separate commands, which
+can be interrupted and continued later, even after a reboot or on another
+computer.  For example:
+.PP
+.nf
+    head \-c 4M /dev/urandom > pattern
+    badblocks \-b 4096 \-c 1024 \-sv \-\-write\-test \-\-pattern\-file pattern \-o bad /dev/sdX
+    badblocks \-b 4096 \-c 1024 \-sv \-\-read\-test \-\-pattern\-file pattern \-o bad /dev/sdX
+.fi
+.PP
+The pattern is repeated over the whole device, counting from block 0, so
+.B \-c
+and
+.I first_block
+do not change what is written to a block.  When it is interrupted,
+.B badblocks
+prints the
+.I last_block
+and
+.I first_block
+arguments to add to the same command in order to continue.  After a crash or
+a power failure, use the last progress which was displayed, and start well
+before it, since the last blocks may not have reached the disk.  Testing some
+blocks twice does no harm.
+.PP
+Use the same block size for both halves, because block numbers depend on it.
+Block sizes smaller than the system page size may prevent Direct I/O.
+.PP
+With these options the
+.B \-o
+file is appended to and not overwritten, so blocks may be listed twice.  To
+skip the blocks which could not be written during the read test, as
+.B \-w
+does, pass their list with
+.BR \-i .
+The
+.BR \-n ,
+.BR \-p ,
+.BR \-S ,
+.B \-t
+and
+.B \-w
+options can not be used.
+.PP
+The read test stops if nothing in the first
+.I blocks_at_once
+blocks matches the pattern, unless the
+.B \-f
+option is used.  It does not know how far an unfinished write test got: every
+block which was never written is reported as bad.
+.PP
+The exit status is 1 if the test was interrupted, stopped early, or if the
+device could not be flushed.  As in the other modes, it is 0 if the test
+finished but found bad blocks.
 .SH WARNING
 Never use the
 .B \-w

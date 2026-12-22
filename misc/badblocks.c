@@ -91,6 +91,23 @@ static unsigned int max_bb = MAX_BAD_BLOCKS;	/* Abort test if more than this
 static unsigned int d_flag;		/* delay factor between reads */
 static struct timeval time_start;
 
+/*
+ * Split mode: run only the write or only the read half of a read-write
+ * test, using a pattern which was saved in a file.  Block N of the device
+ * always holds block (N % split_tile_blocks) of the pattern file, no matter
+ * where a run starts or how many blocks are tested at once.  This is what
+ * allows an interrupted run to be continued at any block.
+ */
+enum split_modes { SPLIT_NONE = 0, SPLIT_WRITE, SPLIT_READ };
+
+static enum split_modes split_mode;
+static unsigned char *split_tile;	/* the pattern, repeated so that any
+					 * batch is one contiguous range */
+static unsigned int split_tile_blocks;
+static int split_incomplete;		/* the range was not fully tested */
+
+#define SPLIT_MAX_PATTERN_BYTES (64U << 20)
+
 #define T_INC 32
 
 static unsigned int sys_page_size = 4096;
@@ -132,8 +149,12 @@ static void usage(void)
 "Usage: %s [-b block_size] [-i input_file] [-o output_file] [-svwnfBX]\n"
 "       [-c blocks_at_once] [-d delay_factor_between_reads] [-e max_bad_blocks]\n"
 "       [-p num_passes] [-S random_seed] [-t test_pattern [-t test_pattern [...]]]\n"
+"       device [last_block [first_block]]\n"
+"   or: %s --write-test|--read-test --pattern-file file\n"
+"       [-b block_size] [-c blocks_at_once] [-d delay_factor_between_reads]\n"
+"       [-e max_bad_blocks] [-i input_file] [-o output_file] [-svfBX]\n"
 "       device [last_block [first_block]]\n"),
-		 program_name);
+		 program_name, program_name);
 	exit (1);
 }
 
@@ -320,11 +341,15 @@ static void alarm_intr(int alnum EXT2FS_ATTR((unused)))
 
 static void *terminate_addr = NULL;
 
+static void split_interrupted(void);
+
 static void terminate_intr(int signo EXT2FS_ATTR((unused)))
 {
 	fflush(out);
 	fprintf(stderr, "\n\nInterrupted at block %llu\n", 
 		(unsigned long long) currently_testing);
+	if (split_mode)
+		split_interrupted();
 	fflush(stderr);
 	if (terminate_addr)
 		longjmp(terminate_addr,1);
@@ -637,6 +662,258 @@ static void flush_bufs(void)
 	if (retval)
 		com_err(program_name, retval, "%s",
 			_("during ext2fs_sync_device"));
+}
+
+/*
+ * Write out everything which the device or the kernel may still be caching,
+ * and drop the kernel's cached copy.  Unlike flush_bufs(), do this for
+ * Direct I/O too: the drive's own write cache may not survive until the
+ * read test, which can be run after a power cycle.
+ */
+static errcode_t split_flush(void)
+{
+	errcode_t	retval;
+
+	retval = host_dev->ops->flush(host_dev);
+	/*
+	 * The data has been synced if we only failed to drop the buffer
+	 * cache, because this is a regular file or we are not root.
+	 */
+	if (retval == ENOTTY || retval == EACCES)
+		retval = 0;
+	return retval;
+}
+
+static blk_t split_last;		/* last block to test, inclusive */
+
+/* Called from the signal handler */
+static void split_interrupted(void)
+{
+	errcode_t	retval;
+
+	if (split_mode == SPLIT_WRITE) {
+		retval = split_flush();
+		if (retval)
+			com_err(program_name, retval, "%s",
+				_("while flushing the device; blocks before "
+				  "this one may not have been written"));
+	}
+	if (currently_testing > split_last)
+		fputs(_("All blocks had already been tested.\n"), stderr);
+	else
+		fprintf(stderr,
+			_("To resume, repeat the command with these last two "
+			  "arguments: %llu %llu\n"),
+			(unsigned long long) split_last,
+			(unsigned long long) currently_testing);
+}
+
+static void load_pattern_file(const char *name, unsigned int block_size,
+			      unsigned int blocks_at_once)
+{
+	FILE		*f;
+	unsigned char	*buf;
+	size_t		len, i, total;
+
+	f = fopen(name, "r");
+	if (!f) {
+		com_err(program_name, errno, _("while trying to open %s"),
+			name);
+		exit(1);
+	}
+	buf = malloc(SPLIT_MAX_PATTERN_BYTES + 1);
+	if (!buf) {
+		com_err(program_name, ENOMEM, "%s",
+			_("while allocating buffers"));
+		exit(1);
+	}
+	len = fread(buf, 1, SPLIT_MAX_PATTERN_BYTES + 1, f);
+	if (ferror(f)) {
+		com_err(program_name, errno, _("while reading %s"), name);
+		exit(1);
+	}
+	fclose(f);
+	if (len == 0 || len > SPLIT_MAX_PATTERN_BYTES || len % block_size) {
+		com_err(program_name, 0,
+			_("pattern file %s must be a multiple of the block "
+			  "size (%u bytes), and at most %u bytes"),
+			name, block_size, SPLIT_MAX_PATTERN_BYTES);
+		exit(1);
+	}
+	split_tile_blocks = len / block_size;
+	total = ((size_t) split_tile_blocks + blocks_at_once) * block_size;
+	split_tile = allocate_buffer(total);
+	if (!split_tile) {
+		com_err(program_name, ENOMEM, "%s",
+			_("while allocating buffers"));
+		exit(1);
+	}
+	memcpy(split_tile, buf, len);
+	for (i = len; i < total; i += block_size)
+		memcpy(split_tile + i, split_tile + i - len, block_size);
+	fprintf(stderr, _("Pattern file %s: %u blocks of %u bytes, "
+			  "crc32c %08x\n"), name, split_tile_blocks, block_size,
+		(unsigned int) ~ext2fs_crc32c_le(~0U, buf, len));
+	free(buf);
+}
+
+/*
+ * Do one half of a read-write test: either write the pattern to all blocks,
+ * or read all blocks and compare them with the pattern.
+ */
+static unsigned int test_split(struct bb_dev *dev, blk_t last_block,
+			       int block_size, blk_t first_block,
+			       unsigned int blocks_at_once)
+{
+	unsigned char *read_buffer = NULL, *expected;
+	int i, try, got, matched;
+	int pattern_seen = force;
+	unsigned int granularity = blocks_at_once;
+	unsigned int bb_count = 0;
+	blk64_t recover_block = ~0ULL;
+	errcode_t retval;
+
+	currently_testing = first_block;
+	split_last = last_block - 1;
+
+	/* set up abend handler */
+	capture_terminate(NULL);
+
+	if (split_mode == SPLIT_READ) {
+		read_buffer = allocate_buffer((size_t) blocks_at_once *
+					      block_size);
+		if (!read_buffer) {
+			com_err(program_name, ENOMEM, "%s",
+				_("while allocating buffers"));
+			exit(1);
+		}
+	}
+
+	/* Make sure that we test the device, and not the buffer cache */
+	retval = split_flush();
+	if (retval) {
+		com_err(program_name, retval, "%s",
+			_("during ext2fs_sync_device"));
+		exit(1);
+	}
+
+	if (v_flag)
+		fprintf(stderr, _("From block %lu to %lu\n"),
+			(unsigned long) first_block,
+			(unsigned long) last_block - 1);
+	if (s_flag || v_flag)
+		fputs(split_mode == SPLIT_WRITE ?
+		      _("Writing pattern: ") : _("Reading and comparing: "),
+		      stderr);
+	num_blocks = last_block;
+	if (s_flag && v_flag <= 1)
+		alarm_intr(SIGALRM);
+
+	bb_iter_begin(first_block);
+	while (currently_testing < last_block) {
+		if (bb_count >= max_bb) {
+			if (s_flag || v_flag)
+				fputs(_("Too many bad blocks, aborting test\n"),
+				      stderr);
+			split_incomplete = 1;
+			break;
+		}
+		if (recover_block != ~0ULL &&
+		    (blk64_t) currently_testing >= recover_block) {
+			granularity = blocks_at_once;
+			recover_block = ~0ULL;
+		}
+		try = granularity;
+		if (next_bad_valid) {
+			if (currently_testing == next_bad) {
+				bb_iter_next();
+				currently_testing++;
+				continue;
+			} else if (next_bad > currently_testing &&
+				   (blk64_t) try >
+				   (blk64_t) next_bad - currently_testing)
+				try = next_bad - currently_testing;
+		}
+		if ((blk64_t) try > (blk64_t) last_block - currently_testing)
+			try = last_block - currently_testing;
+
+		expected = split_tile + (size_t) (currently_testing %
+						  split_tile_blocks) * block_size;
+		if (split_mode == SPLIT_WRITE) {
+			got = do_write(dev, expected, try, block_size,
+				       currently_testing);
+		} else {
+			got = do_read(dev, read_buffer, try, block_size,
+				      currently_testing);
+			for (i = 0, matched = 0; i < got; i++)
+				if (!memcmp(read_buffer + (size_t) i * block_size,
+					    expected + (size_t) i * block_size,
+					    block_size))
+					matched++;
+			/*
+			 * If nothing matches in the first whole batch, the
+			 * user has most likely given us the wrong pattern
+			 * file.  Don't report every block on the device.
+			 */
+			if (matched)
+				pattern_seen = 1;
+			if (!pattern_seen && got == try &&
+			    ((unsigned int) got == blocks_at_once ||
+			     (currently_testing == first_block &&
+			      (blk64_t) currently_testing + got == last_block))) {
+				num_blocks = 0;
+				bb_schedule_alarm(0);
+				fputc('\n', stderr);
+				com_err(program_name, 0,
+					_("none of the blocks %lu to %lu match "
+					  "the pattern file.\nIt may be the "
+					  "wrong file, or this part of the "
+					  "device was never written.\nUse -f "
+					  "to test it anyway."),
+					(unsigned long) currently_testing,
+					(unsigned long) currently_testing +
+					got - 1);
+				exit(1);
+			}
+			for (i = 0; matched < got && i < got; i++)
+				if (memcmp(read_buffer + (size_t) i * block_size,
+					   expected + (size_t) i * block_size,
+					   block_size))
+					bb_count += bb_output(currently_testing + i,
+							      CORRUPTION_ERROR);
+		}
+		if (got == 0 && try == 1)
+			bb_count += bb_output(currently_testing++,
+					      split_mode == SPLIT_WRITE ?
+					      WRITE_ERROR : READ_ERROR);
+		currently_testing += got;
+		if (got != try) {
+			granularity = 1;
+			if (recover_block == ~0ULL)
+				recover_block = (blk64_t) (currently_testing -
+					got) + blocks_at_once;
+		}
+	}
+	bb_iter_end();
+
+	num_blocks = 0;
+	bb_schedule_alarm(0);
+	if (split_mode == SPLIT_WRITE) {
+		retval = split_flush();
+		if (retval) {
+			com_err(program_name, retval, "%s",
+				_("while flushing the device; the written "
+				  "blocks can not be relied on"));
+			split_incomplete = 1;
+		}
+	}
+	if ((s_flag || v_flag) && !split_incomplete)
+		fputs(_(done_string), stderr);
+	fflush(stderr);
+
+	uncapture_terminate();
+	free(read_buffer);
+	return bb_count;
 }
 
 static unsigned int test_ro (struct bb_dev *dev, blk_t last_block,
@@ -1239,6 +1516,7 @@ int main (int argc, char ** argv)
 	char * host_device_name = NULL;
 	char * input_file = NULL;
 	char * output_file = NULL;
+	char * pattern_file = NULL;
 	FILE * in = NULL;
 	unsigned int block_size = 1024;
 	unsigned int blocks_at_once = 64;
@@ -1250,15 +1528,20 @@ int main (int argc, char ** argv)
 	errcode_t errcode;
 	unsigned int pattern;
 	unsigned int random_seed;
-#ifdef BADBLOCKS_SIM
 	int seed_set = 0;
-#endif
 	int uses_random = 0;
 	unsigned int (*test_func)(struct bb_dev *, blk_t,
 				  int, blk_t,
 				  unsigned int);
 	long sysval;
 	unsigned long long inblk;
+	enum { OPT_WRITE_TEST = 256, OPT_READ_TEST, OPT_PATTERN_FILE };
+	static const struct option long_opts[] = {
+		{ "write-test",		no_argument,	   NULL, OPT_WRITE_TEST },
+		{ "read-test",		no_argument,	   NULL, OPT_READ_TEST },
+		{ "pattern-file",	required_argument, NULL, OPT_PATTERN_FILE },
+		{ NULL, 0, NULL, 0 }
+	};
 
 	setbuf(stdout, NULL);
 	setbuf(stderr, NULL);
@@ -1288,7 +1571,8 @@ int main (int argc, char ** argv)
 		program_name = *argv;
 	else
 		usage();
-	while ((c = getopt (argc, argv, "b:d:e:fi:o:svwnc:p:h:t:BXS:")) != EOF) {
+	while ((c = getopt_long(argc, argv, "b:d:e:fi:o:svwnc:p:h:t:BXS:",
+				long_opts, NULL)) != EOF) {
 		switch (c) {
 		case 'b':
 			block_size = parse_uint(optarg, "block size");
@@ -1379,13 +1663,48 @@ int main (int argc, char ** argv)
 			break;
 		case 'S':
 			random_seed = parse_uint(optarg, "random seed");
-#ifdef BADBLOCKS_SIM
 			seed_set = 1;
-#endif
+			break;
+		case OPT_WRITE_TEST:
+		case OPT_READ_TEST:
+			if (split_mode) {
+				com_err(program_name, 0, "%s",
+					_("only one --write-test or "
+					  "--read-test may be specified"));
+				exit(1);
+			}
+			split_mode = (c == OPT_WRITE_TEST) ?
+				SPLIT_WRITE : SPLIT_READ;
+			break;
+		case OPT_PATTERN_FILE:
+			if (pattern_file) {
+				com_err(program_name, 0, "%s",
+					_("only one --pattern-file may be "
+					  "specified"));
+				exit(1);
+			}
+			pattern_file = optarg;
 			break;
 		default:
 			usage();
 		}
+	}
+	if (!split_mode != !pattern_file) {
+		com_err(program_name, 0, "%s",
+			_("--pattern-file must be used together with "
+			  "--write-test or --read-test"));
+		exit(1);
+	}
+	if (split_mode) {
+		if (w_flag || t_flag || num_passes || seed_set) {
+			com_err(program_name, 0, "%s",
+				_("--write-test and --read-test can not be "
+				  "combined with -n, -p, -S, -t or -w"));
+			exit(1);
+		}
+		test_func = test_split;
+		if (split_mode == SPLIT_WRITE)
+			w_flag = 1;
 	}
 	if (!w_flag) {
 		if (t_flag > 1) {
@@ -1485,6 +1804,8 @@ int main (int argc, char ** argv)
 			(unsigned long long) last_block);
 		exit(1);
 	}
+	if (split_mode)
+		load_pattern_file(pattern_file, block_size, blocks_at_once);
 	if (w_flag)
 		check_mount(&dev_rec);
 
@@ -1526,7 +1847,8 @@ int main (int argc, char ** argv)
 	}
 	if (output_file && strcmp (output_file, "-") != 0)
 	{
-		out = fopen (output_file, "w");
+		/* Keep the bad blocks found before a split test was resumed */
+		out = fopen (output_file, split_mode ? "a" : "w");
 		if (out == NULL)
 		{
 			com_err (program_name, errno,
@@ -1611,5 +1933,6 @@ int main (int argc, char ** argv)
 	if (out != stdout)
 		fclose (out);
 	free(t_patts);
-	return 0;
+	free(split_tile);
+	return split_incomplete ? 1 : 0;
 }

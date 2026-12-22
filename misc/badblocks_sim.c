@@ -95,6 +95,7 @@ struct sim_state {
 	__u64			chunks_live;
 	__u64			peak_chunks;
 	__u64			sigint_after_writes;
+	__u64			sigint_after_reads;
 	int			mounted;
 	int			busy;
 	int			trace;
@@ -882,6 +883,12 @@ static ssize_t sim_pread(struct bb_dev *dev, void *buf, size_t count,
 	if (sim->trace)
 		fprintf(stderr, "sim: R off=0x%llx len=%zu -> %zu\n",
 			(unsigned long long) offset, count, done);
+
+	if (sim->sigint_after_reads &&
+	    sim->reads == sim->sigint_after_reads) {
+		sim->sigint_after_reads = 0;
+		raise(SIGINT);
+	}
 	return (ssize_t) done;
 }
 
@@ -1283,6 +1290,10 @@ static void sim_parse_spec(struct sim_state *sim, const char *spec)
 			if (!val ||
 			    parse_u64_strict(val, &sim->sigint_after_writes) < 0)
 				sim_die("invalid sigint_after_writes", val);
+		} else if (strcmp(tok, "sigint_after_reads") == 0) {
+			if (!val ||
+			    parse_u64_strict(val, &sim->sigint_after_reads) < 0)
+				sim_die("invalid sigint_after_reads", val);
 		} else if (strcmp(tok, "maxmem") == 0) {
 			__u64 bytes;
 
